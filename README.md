@@ -1,55 +1,67 @@
 # baseline-profile-helper
 
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![CI](https://github.com/Trysac/u719-baseline-profile-helper/actions/workflows/ci.yml/badge.svg)](https://github.com/Trysac/u719-baseline-profile-helper/actions/workflows/ci.yml)
+A Kotlin/JVM library and command-line tool for checking Android baseline profile files. It parses profile text, builds a class/method index from a JAR using ASM (without loading classes), measures coverage, detects redundant and dead rules, suggests missing startup rules, and normalizes profiles.
 
-Checks Android baseline profile files, measures which classes and methods they cover and proposes the missing startup rules
+- **Rules:** class rules such as `Lcom/example/Main;`, with optional flags, and method rules such as `HSPLcom/example/Main;->start(I)V`, with at least one flag. The class, the method name and the descriptor accept `*` (any text without `/`), `**` (any text) and `?` (one character that is not `/`), as in `HSPLcom/example/**;->**(**)**`. Constructors are written `<init>`.
+- **Coverage:** `coverage(profile, index)` counts covered classes and methods by package and lists the dead rules, the ones that match nothing.
+- **Redundant rules:** `redundantRules(profile)` lists the rules inside a wider one with the same or more flags. Of several equal rules, the first one is not listed.
+- **Suggestions:** `suggest(trace, profile, index)` reads one `class#method` per line, with dots or `/` in the class name, and returns the rules missing for startup. A method is covered only by a rule with the flag `S`. The trace has no descriptors, so every overload is suggested.
+- **Normalization:** `normalize(profile)` sorts the rules, joins the flags of equal rules and keeps the header comments. Comments after the first rule are dropped.
 
-## Problem
+**Note:** This library analyzes profiles on the JVM only. It cannot record profiles on a device, compile the binary format, or read DEX files. Rules for array classes (`[Lcom/example/Main;`) are rejected as a syntax error, and the version-specific classes of a multi-release jar are ignored.
 
-Describe in two or three sentences the concrete problem this utility solves, who hits it, and what
-they do today without it. Replace this paragraph when the first real feature lands.
+## Installation
 
-## Install
+Until the package is published, install from the repository:
 
-Maven coordinates `io.github.trysac:baseline-profile-helper`. Until it is published to Maven Central, clone
-this repository next to your project and use it as a Gradle included build:
-
-```kotlin
-// settings.gradle.kts of your project
-includeBuild("../u719-baseline-profile-helper")
-
-// build.gradle.kts of your project
-dependencies {
-    implementation("io.github.trysac:baseline-profile-helper")
-}
+```bash
+git clone https://github.com/Trysac/u719-baseline-profile-helper.git
+cd u719-baseline-profile-helper
+./gradlew build
 ```
-
-Requires Java 21 or newer. No dependencies outside the Kotlin standard library.
 
 ## Usage
 
-```kotlin
-import io.github.trysac.baseline_profile_helper.Text
+### Command line
 
-// normalize trims surrounding whitespace and lower-cases the text.
-val name = Text.normalize("  Hello World ") // "hello world"
+The build produces a plain jar without its dependencies, so the ASM and Kotlin stdlib jars must be on the classpath too. Build the project, then run with the jar and the two jars that Gradle resolved (`runtimeClasspath`):
 
-// Blank input is rejected explicitly instead of returning an empty string.
-Text.normalize("   ") // throws BlankInputException ("input is blank")
+```bash
+./gradlew build
+ASM=$(find ~/.gradle -name 'asm-9.11.1.jar' | head -n 1)
+KOTLIN=$(find ~/.gradle -name 'kotlin-stdlib-2.4.21.jar' | head -n 1)
+java -cp "build/libs/baseline-profile-helper-0.1.0.jar:$ASM:$KOTLIN" \
+  io.github.trysac.baseline_profile_helper.CliKt \
+  check --min-coverage 60 profile.txt app.jar
 ```
 
-## Documentation
+The command prints `Coverage N% is above minimum M%` and exits 0, or `Coverage N% is below minimum M%` and exits 1. Dead rules also exit 1, and are listed one per line after `Dead rules: N`. Bad arguments or a file that cannot be read exit 2. The arguments must be in the order shown.
 
-- [Architecture](docs/ARCHITECTURE.md) and [decisions](docs/decisions/)
-- [Testing](docs/TESTING.md) and [security](docs/SECURITY.md)
-- [Project record](docs/PROJECT.md) and [stack](docs/STACK.md)
-- [Changelog](CHANGELOG.md) and [contributing guide](CONTRIBUTING.md)
+### Library
+
+```kotlin
+import io.github.trysac.baseline_profile_helper.*
+
+fun main() {
+    val profile = ProfileParser.parse("HSPLcom/example/Main;->start(I)V\n")
+    val index = ClassIndex.fromJar(java.nio.file.Path.of("app.jar"))
+    val report = coverage(profile, index)
+    println("Covered classes: ${report.coveredClasses}")
+    println("Dead rules: ${report.deadRules}")
+}
+```
+
+## What was tested
+
+The logic ran on the JVM only. Nothing ran on a device, an emulator, or iOS.
 
 ## How to verify
 
-Run `make ci` from the repository root. It runs the same gate as the factory and CI, and it must pass before a pull request.
+Run the full test suite and quality gates:
 
-## License
+```bash
+./gradlew test
+java scripts/Check.java
+```
 
-[MIT](LICENSE) (c) 2026 Miguel Gomez
+For coverage details, see `build/reports/kover/html/index.html`.

@@ -1,30 +1,17 @@
 # Architecture
 
-## Purpose
+`baseline-profile-helper` is a pure Kotlin/JVM library with a thin CLI. It uses ASM to inspect JAR files without loading classes.
 
-`io.github.trysac:baseline-profile-helper` is a small, dependency-free Kotlin library: Checks Android baseline profile files, measures which classes and methods they cover and proposes the missing startup rules
+- `ProfileParser` parses textual baseline profile files into `Profile` objects containing `ProfileRule` instances.
+- `ClassIndex` builds an immutable index of classes and methods from a JAR via ASM.
+- Top-level functions (`coverage`, `redundantRules`, `suggest`, `normalize`) operate on these structures.
+- `run` and `main` provide the command-line interface.
 
-## Shape
-
-```text
-caller code --> package io.github.trysac.baseline_profile_helper (src/main/kotlin)
-                    |
-                    +-- objects and top-level functions that are pure; no I/O, no global mutable state
-                    +-- internal or private helpers (optional)
-```
-
-- **Public API**: every public declaration of the package. `internal` and `private` declarations
-  may change without a major version.
-- **Errors**: invalid input throws an `IllegalArgumentException` subclass of the library (such as
-  `BlankInputException`) documented with `@throws`. The library never prints or exits.
-- **Side effects**: none. If a feature needs I/O, accept an `InputStream`, a `Reader` or a small
-  interface instead of opening resources, and record the choice in an ADR.
-
-## Quality contract
-
-`scripts/Check.java` is the single definition of the gates; `fabrica.json` tells the factory and CI
-how to run it. See [TESTING.md](TESTING.md).
+Wildcard matching (`*`, `**`, `?`) is implemented in `Wildcard.kt` and validated by property tests against a naive recursive matcher. The same file compares two patterns to find redundant rules: the comparison goes token by token, so it can miss an unusual inclusion but does not invent one.
 
 ## Decisions
 
-Architecture decisions are recorded in [decisions/](decisions/) as numbered ADRs.
+- Use ASM for bytecode inspection to avoid class loading side effects.
+- Wildcard semantics follow Android baseline profile conventions: `*` matches any sequence except `/`, `**` matches any sequence including `/`, `?` matches one character except `/`. The same rules apply to class names, method names and descriptors.
+- `normalize` merges flags of identical rules and preserves header comments; it is idempotent.
+- A startup suggestion ignores rules without the flag `S`: a method that is only marked hot is still missing from startup.
